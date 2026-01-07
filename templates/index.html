@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multi-Agent Syllabus Generator</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        .main-container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            margin: 20px auto;
+            padding: 30px;
+            max-width: 1200px;
+        }
+        
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+            padding-bottom: 20px;
+            border-bottom: 3px solid #667eea;
+        }
+        
+        .header h1 {
+            color: #333;
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
+        
+        .header p {
+            color: #666;
+            font-size: 1.1em;
+        }
+        
+        .agent-card {
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.08);
+            border-left: 5px solid #667eea;
+            transition: transform 0.3s ease;
+        }
+        
+        .agent-card:hover {
+            transform: translateY(-5px);
+        }
+        
+        .agent-icon {
+            font-size: 2em;
+            color: #667eea;
+            margin-bottom: 15px;
+        }
+        
+        .form-group {
+            margin-bottom: 20px;
+        }
+        
+        .form-label {
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 8px;
+        }
+        
+        .form-control, .form-select {
+            border-radius: 10px;
+            border: 2px solid #e9ecef;
+            padding: 12px 15px;
+            transition: border-color 0.3s ease;
+        }
+        
+        .form-control:focus, .form-select:focus {
+            border-color: #667eea;
+            box-shadow: 0 0 0 0.2rem rgba(102, 126, 234, 0.25);
+        }
+        
+        .btn-primary {
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            border: none;
+            border-radius: 10px;
+            padding: 12px 30px;
+            font-weight: 600;
+            transition: transform 0.3s ease;
+        }
+        
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            background: linear-gradient(45deg, #5a6fd8, #6a4190);
+        }
+        
+        .btn-secondary {
+            background: #6c757d;
+            border: none;
+            border-radius: 10px;
+            padding: 12px 30px;
+            font-weight: 600;
+        }
+        
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+        
+        .spinner-border {
+            color: #667eea;
+        }
+        
+        .results-section {
+            margin-top: 30px;
+            padding-top: 30px;
+            border-top: 2px solid #e9ecef;
+        }
+        
+        .result-card {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 15px;
+        }
+        
+        .result-title {
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 10px;
+        }
+        
+        .progress-step {
+            display: flex;
+            align-items: center;
+            margin-bottom: 15px;
+            padding: 10px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        
+        .step-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: #667eea;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-right: 15px;
+            font-weight: bold;
+        }
+        
+        .step-content {
+            flex: 1;
+        }
+        
+        .step-title {
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 5px;
+        }
+        
+        .step-description {
+            color: #666;
+            font-size: 0.9em;
+        }
+        
+        .alert {
+            border-radius: 10px;
+            border: none;
+        }
+        
+        .alert-success {
+            background: linear-gradient(45deg, #d4edda, #c3e6cb);
+            color: #155724;
+        }
+        
+        .alert-danger {
+            background: linear-gradient(45deg, #f8d7da, #f5c6cb);
+            color: #721c24;
+        }
+        
+        .syllabus-output {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            margin-top: 20px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.08);
+        }
+        
+        .module-item {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-left: 4px solid #667eea;
+        }
+        
+        .objective-item, .outcome-item {
+            background: white;
+            border-radius: 6px;
+            padding: 10px;
+            margin-bottom: 8px;
+            border-left: 3px solid #28a745;
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid">
+        <div class="main-container">
+            <div class="header">
+                <h1><i class="fas fa-graduation-cap"></i> Multi-Agent Syllabus Generator</h1>
+                <p>AI-Powered Syllabus Generation with Policy Compliance & Industry Integration</p>
+            </div>
+            
+            <div class="row">
+                <div class="col-md-8">
+                    <div class="agent-card">
+                        <h3><i class="fas fa-robot agent-icon"></i> Syllabus Generation System</h3>
+                        <p class="text-muted">Enter your course requirements and let our multi-agent system generate a comprehensive, policy-compliant syllabus.</p>
+                        
+                        <form id="syllabusForm">
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="form-group">
+                                        <label for="subjectName" class="form-label">Subject Name</label>
+                                        <input type="text" class="form-control" id="subjectName" placeholder="e.g., Machine Learning, Data Structures" required>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="form-group">
+                                        <label for="credits" class="form-label">Credits</label>
+                                        <select class="form-select" id="credits" required>
+                                            <option value="">Select Credits</option>
+                                            <option value="2">2 Credits</option>
+                                            <option value="3">3 Credits</option>
+                                            <option value="4">4 Credits</option>
+                                            <option value="6">6 Credits</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="form-group">
+                                        <label for="academicLevel" class="form-label">Academic Level</label>
+                                        <select class="form-select" id="academicLevel" required>
+                                            <option value="">Select Level</option>
+                                            <option value="UG">Undergraduate (UG)</option>
+                                            <option value="PG">Postgraduate (PG)</option>
+                                            <option value="PhD">Doctorate (PhD)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="form-group">
+                                        <label for="nepFramework" class="form-label">NEP Framework</label>
+                                        <select class="form-select" id="nepFramework" required>
+                                            <option value="">Select Framework</option>
+                                            <option value="NEP 2020">NEP 2020</option>
+                                            <option value="UGC Guidelines">UGC Guidelines</option>
+                                            <option value="AICTE Standards">AICTE Standards</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label for="learningObjectives" class="form-label">Learning Objectives</label>
+                                <textarea class="form-control" id="learningObjectives" rows="3" placeholder="Describe the main learning objectives for this course..."></textarea>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label for="prerequisites" class="form-label">Prerequisites</label>
+                                <input type="text" class="form-control" id="prerequisites" placeholder="e.g., Basic Programming, Mathematics">
+                            </div>
+                            
+                            <div class="text-center">
+                                <button type="submit" class="btn btn-primary btn-lg me-2 mb-2">
+                                    <i class="fas fa-magic"></i> Generate Syllabus
+                                </button>
+                                <button type="button" class="btn btn-success btn-lg me-2 mb-2" onclick="downloadPDF()" id="downloadPDFBtn" style="display:none;">
+                                    <i class="fas fa-file-pdf"></i> Download PDF
+                                </button>
+                                <button type="button" class="btn btn-info btn-lg me-2 mb-2" onclick="downloadWord()" id="downloadWordBtn" style="display:none;">
+                                    <i class="fas fa-file-word"></i> Download Word
+                                </button>
+                                <button type="button" class="btn btn-secondary btn-lg mb-2" onclick="generateExcel()">
+                                    <i class="fas fa-file-excel"></i> Excel Comparison
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                    
+                    <div class="loading" id="loading">
+                        <div class="spinner-border" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        <p class="mt-3">Generating syllabus with multi-agent system...</p>
+                    </div>
+                    
+                    <div id="results" class="results-section" style="display: none;">
+                        <!-- Results will be populated here -->
+                    </div>
+                </div>
+                
+                <div class="col-md-4">
+                    <div class="agent-card">
+                        <h4><i class="fas fa-cogs agent-icon"></i> Multi-Agent System</h4>
+                        <div class="progress-step">
+                            <div class="step-icon">1</div>
+                            <div class="step-content">
+                                <div class="step-title">Domain Interpreter</div>
+                                <div class="step-description">Analyzes course requirements and context</div>
+                            </div>
+                        </div>
+                        <div class="progress-step">
+                            <div class="step-icon">2</div>
+                            <div class="step-content">
+                                <div class="step-title">Syllabus Generator</div>
+                                <div class="step-description">Creates structured syllabus content</div>
+                            </div>
+                        </div>
+                        <div class="progress-step">
+                            <div class="step-icon">3</div>
+                            <div class="step-content">
+                                <div class="step-title">Policy Validator</div>
+                                <div class="step-description">Ensures NEP/UGC/AICTE compliance</div>
+                            </div>
+                        </div>
+                        <div class="progress-step">
+                            <div class="step-icon">4</div>
+                            <div class="step-content">
+                                <div class="step-title">Industry Integrator</div>
+                                <div class="step-description">Adds current trends and skills</div>
+                            </div>
+                        </div>
+                        <div class="progress-step">
+                            <div class="step-icon">5</div>
+                            <div class="step-content">
+                                <div class="step-title">Feedback Integrator</div>
+                                <div class="step-description">Finalizes and optimizes syllabus</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="agent-card">
+                        <h4><i class="fas fa-chart-line agent-icon"></i> Features</h4>
+                        <ul class="list-unstyled">
+                            <li><i class="fas fa-check text-success"></i> Policy Compliance (NEP 2020)</li>
+                            <li><i class="fas fa-check text-success"></i> Industry Trend Integration</li>
+                            <li><i class="fas fa-check text-success"></i> Multi-disciplinary Approach</li>
+                            <li><i class="fas fa-check text-success"></i> Bloom's Taxonomy Alignment</li>
+                            <li><i class="fas fa-check text-success"></i> Excel Comparison Reports</li>
+                            <li><i class="fas fa-check text-success"></i> Faculty Feedback Integration</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Store the generated syllabus and comparison data globally
+        let generatedSyllabus = null;
+        let comparisonResults = null;
+        let indianSyllabi = [];
+        
+        document.getElementById('syllabusForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            generateSyllabus();
+        });
+        
+        function generateSyllabus() {
+            const formData = {
+                subjectName: document.getElementById('subjectName').value,
+                credits: document.getElementById('credits').value,
+                academicLevel: document.getElementById('academicLevel').value,
+                nepFramework: document.getElementById('nepFramework').value,
+                learningObjectives: document.getElementById('learningObjectives').value,
+                prerequisites: document.getElementById('prerequisites').value
+            };
+            
+            const userInput = `Subject: ${formData.subjectName}, Credits: ${formData.credits}, Level: ${formData.academicLevel}, Framework: ${formData.nepFramework}, Objectives: ${formData.learningObjectives}, Prerequisites: ${formData.prerequisites}`;
+            
+            // Show loading
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('results').style.display = 'none';
+            
+            fetch('/api/generate-syllabus', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ user_input: userInput })
+            })
+            .then(response => response.json())
+            .then(data => {
+                document.getElementById('loading').style.display = 'none';
+                displayResults(data);
+            })
+            .catch(error => {
+                document.getElementById('loading').style.display = 'none';
+                showError('Error generating syllabus: ' + error.message);
+            });
+        }
+        
+        function generateExcel() {
+            const subjectName = document.getElementById('subjectName').value;
+            if (!subjectName) {
+                alert('Please enter a subject name first');
+                return;
+            }
+            
+            // Show loading
+            document.getElementById('loading').style.display = 'block';
+            
+            // Prepare data with our generated syllabus for comparison
+            const requestData = {
+                subject_name: subjectName,
+                syllabus: generatedSyllabus  // Pass our generated syllabus
+            };
+            
+            fetch('/api/generate-excel', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(requestData)
+            })
+            .then(response => response.json())
+            .then(data => {
+                document.getElementById('loading').style.display = 'none';
+                
+                if (data.status === 'success') {
+                    showSuccess(`🎉 AI-Powered Excel Comparison Generated! 
+                        <br><strong>Filename:</strong> ${data.filename}
+                        <br><strong>Colleges Compared:</strong> ${data.colleges_count}
+                        <br><strong>Your Syllabus:</strong> Included as first row for comparison
+                        <br><small>✨ File saved in project directory with dynamic AI-generated college syllabi</small>`);
+                } else {
+                    showError('Error generating Excel: ' + (data.message || data.error));
+                }
+            })
+            .catch(error => {
+                document.getElementById('loading').style.display = 'none';
+                showError('Error generating Excel: ' + error.message);
+            });
+        }
+        
+        function displayResults(data) {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.style.display = 'block';
+            
+            if (data.status === 'success') {
+                // Store the generated syllabus, comparison results, and Indian syllabi globally
+                generatedSyllabus = data.final_syllabus;
+                comparisonResults = data.comparison_results || null;
+                indianSyllabi = data.existing_syllabi?.scraped_syllabi || [];
+                
+                let html = `
+                    <div class="alert alert-success">
+                        <h4><i class="fas fa-check-circle"></i> Syllabus Generated Successfully!</h4>
+                        <p>The multi-agent system has generated a comprehensive syllabus with policy compliance and industry integration.</p>
+                        <p class="mb-0"><i class="fas fa-lightbulb"></i> <strong>Tip:</strong> Click "Generate Excel Comparison" to compare with other colleges!</p>
+                    </div>
+                `;
+                
+                if (data.final_syllabus) {
+                    html += `
+                        <div class="syllabus-output">
+                            <h3><i class="fas fa-book"></i> Generated Syllabus</h3>
+                            
+                            <!-- Course Information -->
+                            <div class="row mb-4">
+                                <div class="col-md-12">
+                                    <div class="result-card">
+                                        <h5><i class="fas fa-info-circle"></i> Course Information</h5>
+                                        <p><strong>Course Code:</strong> ${data.final_syllabus.course_code || 'N/A'}</p>
+                                        <p><strong>Course Title:</strong> ${data.final_syllabus.course_title || 'N/A'}</p>
+                                        <p><strong>L T P C:</strong> ${data.final_syllabus.ltpc || 'N/A'}</p>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- Course Objectives -->
+                            <div class="mb-4">
+                                <div class="result-card">
+                                    <h5><i class="fas fa-bullseye"></i> COURSE OBJECTIVES:</h5>
+                                    <ul>
+                                        ${(data.final_syllabus.course_objectives || []).map(obj => `<li>${obj}</li>`).join('')}
+                                    </ul>
+                                </div>
+                            </div>
+                            
+                            <!-- Course Units -->
+                            <div class="mb-4">
+                                <h5><i class="fas fa-list-ol"></i> Course Units</h5>
+                                ${(data.final_syllabus.units || []).map(unit => `
+                                    <div class="module-item">
+                                        <h6><strong>UNIT ${unit.unit_number} ${unit.title}</strong></h6>
+                                        <p><strong>Hours:</strong> ${unit.lecture_hours || unit.hours || 'N/A'}L, ${unit.practical_hours || 'N/A'}P</p>
+                                        <div class="mt-2">
+                                            <strong>Topics:</strong>
+                                            <ul class="mt-1">
+                                                ${(unit.topics || []).map(topic => `<li>${topic}</li>`).join('')}
+                                            </ul>
+                                        </div>
+                                        
+                                        ${unit.practicals ? `
+                                        <div class="mt-3">
+                                            <strong>PRACTICALS:</strong>
+                                            <ol class="mt-1">
+                                                ${unit.practicals.map((practical, index) => `<li>${practical}</li>`).join('')}
+                                            </ol>
+                                        </div>
+                                        ` : ''}
+                                        
+                                        ${unit.suggested_activities ? `
+                                        <div class="mt-3">
+                                            <strong>Experiential Learning:</strong>
+                                            <ul class="mt-1">
+                                                ${unit.suggested_activities.map(activity => `<li>${activity}</li>`).join('')}
+                                            </ul>
+                                        </div>
+                                        ` : ''}
+                                        
+                                        ${unit.content_beyond_syllabus ? `
+                                        <div class="mt-3">
+                                            <strong>Content Beyond Syllabus:</strong>
+                                            <ul class="mt-1">
+                                                ${unit.content_beyond_syllabus.map(item => `<li>${item}</li>`).join('')}
+                                            </ul>
+                                        </div>
+                                        ` : ''}
+                                        
+                                        ${unit.suggested_evaluation ? `
+                                        <div class="mt-3">
+                                            <strong>Suggested Evaluation Methods:</strong>
+                                            <ul class="mt-1">
+                                                ${unit.suggested_evaluation.map(eval => `<li>${eval}</li>`).join('')}
+                                            </ul>
+                                        </div>
+                                        ` : ''}
+                                    </div>
+                                `).join('')}
+                            </div>
+                            
+                            <!-- Total Periods -->
+                            ${data.final_syllabus.total_periods ? `
+                            <div class="mb-4">
+                                <div class="result-card">
+                                    <h5><strong>TOTAL: ${data.final_syllabus.total_periods}</strong></h5>
+                                </div>
+                            </div>
+                            ` : ''}
+                            
+                            <!-- Course Outcomes -->
+                            <div class="mb-4">
+                                <div class="result-card">
+                                    <h5><i class="fas fa-graduation-cap"></i> COURSE OUTCOMES:</h5>
+                                    <p>Upon successful completion of the course, the student will be able to:</p>
+                                    <ul>
+                                        ${(data.final_syllabus.course_outcomes || []).map(outcome => `<li>${outcome}</li>`).join('')}
+                                    </ul>
+                                </div>
+                            </div>
+                            
+                            <!-- Textbooks and References -->
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="result-card">
+                                        <h5><i class="fas fa-book"></i> TEXTBOOKS:</h5>
+                                        <ol>
+                                            ${(data.final_syllabus.textbooks || []).map(textbook => `<li>${textbook}</li>`).join('')}
+                                        </ol>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="result-card">
+                                        <h5><i class="fas fa-link"></i> REFERENCES:</h5>
+                                        <ol>
+                                            ${(data.final_syllabus.references || []).map(ref => `<li>${ref}</li>`).join('')}
+                                        </ol>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- PO-PSO Mapping -->
+                            ${data.final_syllabus.po_pso_mapping ? `
+                            <div class="mb-4">
+                                <div class="result-card">
+                                    <h5><i class="fas fa-table"></i> COURSE OUTCOMES - Program Outcomes (POs) & Program Specific Outcomes (PSOs)</h5>
+                                    <div class="table-responsive">
+                                        <table class="table table-bordered table-sm">
+                                            <thead>
+                                                <tr>
+                                                    <th>COURSE OUTCOMES</th>
+                                                    <th>PO1</th>
+                                                    <th>PO2</th>
+                                                    <th>PO3</th>
+                                                    <th>PO4</th>
+                                                    <th>PO5</th>
+                                                    <th>PO6</th>
+                                                    <th>PO7</th>
+                                                    <th>PO8</th>
+                                                    <th>PO9</th>
+                                                    <th>PO10</th>
+                                                    <th>PO11</th>
+                                                    <th>PO12</th>
+                                                    <th>PSO1</th>
+                                                    <th>PSO2</th>
+                                                    <th>PSO3</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                ${Object.entries(data.final_syllabus.po_pso_mapping).map(([co, mapping]) => `
+                                                    <tr>
+                                                        <td><strong>${co}</strong></td>
+                                                        <td>${mapping.PO1 || '-'}</td>
+                                                        <td>${mapping.PO2 || '-'}</td>
+                                                        <td>${mapping.PO3 || '-'}</td>
+                                                        <td>${mapping.PO4 || '-'}</td>
+                                                        <td>${mapping.PO5 || '-'}</td>
+                                                        <td>${mapping.PO6 || '-'}</td>
+                                                        <td>${mapping.PO7 || '-'}</td>
+                                                        <td>${mapping.PO8 || '-'}</td>
+                                                        <td>${mapping.PO9 || '-'}</td>
+                                                        <td>${mapping.PO10 || '-'}</td>
+                                                        <td>${mapping.PO11 || '-'}</td>
+                                                        <td>${mapping.PO12 || '-'}</td>
+                                                        <td>${mapping.PSO1 || '-'}</td>
+                                                        <td>${mapping.PSO2 || '-'}</td>
+                                                        <td>${mapping.PSO3 || '-'}</td>
+                                                    </tr>
+                                                `).join('')}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <small class="text-muted">1-low, 2-medium, 3-high, '-' - no correlation</small>
+                                </div>
+                            </div>
+                            ` : ''}
+                        </div>
+                    `;
+                }
+                
+                if (data.policy_compliance) {
+                    html += `
+                        <div class="result-card mt-3">
+                            <h5><i class="fas fa-shield-alt"></i> Policy Compliance</h5>
+                            <p><strong>Compliance Score:</strong> ${data.policy_compliance.compliance_score || 'N/A'}%</p>
+                            <p><strong>NEP Compliance:</strong> ${data.policy_compliance.nep_compliance || 'N/A'}</p>
+                            <p><strong>UGC Compliance:</strong> ${data.policy_compliance.ugc_compliance || 'N/A'}</p>
+                            <p><strong>AICTE Compliance:</strong> ${data.policy_compliance.aicte_compliance || 'N/A'}</p>
+                        </div>
+                    `;
+                }
+                
+                // Add comparison results section
+                if (data.comparison_results) {
+                    const comparison = data.comparison_results;
+                    const scoreColor = comparison.overall_score >= 70 ? 'success' : comparison.overall_score >= 50 ? 'warning' : 'danger';
+                    
+                    html += `
+                        <div class="result-card mt-4" style="border-left: 5px solid #28a745;">
+                            <h4><i class="fas fa-chart-line"></i> Syllabus Comparison Analysis</h4>
+                            <div class="alert alert-${scoreColor} mt-3">
+                                <h5><i class="fas fa-trophy"></i> Overall Similarity Score: ${comparison.overall_score}%</h5>
+                                <p class="mb-0">Compared with ${comparison.total_sources_compared} real syllabi from universities</p>
+                            </div>
+                            
+                            <h6 class="mt-4"><i class="fas fa-list-ol"></i> Unit-wise Comparison Scores:</h6>
+                            <div class="table-responsive">
+                                <table class="table table-striped table-hover">
+                                    <thead class="table-dark">
+                                        <tr>
+                                            <th>Unit</th>
+                                            <th>Title</th>
+                                            <th>Similarity Score</th>
+                                            <th>Rating</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${comparison.unit_wise_scores.map(unit => {
+                                            const unitColor = unit.average_similarity >= 70 ? 'success' : unit.average_similarity >= 50 ? 'warning' : 'danger';
+                                            return `
+                                                <tr>
+                                                    <td><strong>${unit.unit_number}</strong></td>
+                                                    <td>${unit.unit_title}</td>
+                                                    <td>
+                                                        <div class="progress" style="height: 25px;">
+                                                            <div class="progress-bar bg-${unitColor}" role="progressbar" 
+                                                                style="width: ${unit.average_similarity}%;" 
+                                                                aria-valuenow="${unit.average_similarity}" 
+                                                                aria-valuemin="0" aria-valuemax="100">
+                                                                ${unit.average_similarity}%
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                    <td>
+                                                        <span class="badge bg-${unitColor}">
+                                                            ${unit.average_similarity >= 70 ? 'Excellent' : unit.average_similarity >= 50 ? 'Good' : 'Fair'}
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                            `;
+                                        }).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                            
+                            <h6 class="mt-4"><i class="fas fa-university"></i> Source-wise Comparison:</h6>
+                            <div class="row">
+                                ${comparison.comparisons.map(comp => {
+                                    const compColor = comp.overall_similarity >= 70 ? 'success' : comp.overall_similarity >= 50 ? 'warning' : 'danger';
+                                    return `
+                                        <div class="col-md-6 mb-3">
+                                            <div class="card">
+                                                <div class="card-body">
+                                                    <h6 class="card-title">${comp.institution}</h6>
+                                                    <p class="card-text small text-muted">${comp.source_url}</p>
+                                                    <div class="progress" style="height: 20px;">
+                                                        <div class="progress-bar bg-${compColor}" role="progressbar" 
+                                                            style="width: ${comp.overall_similarity}%;">
+                                                            ${comp.overall_similarity}%
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                            
+                            ${data.comparison_excel ? `
+                                <div class="alert alert-info mt-3">
+                                    <i class="fas fa-file-excel"></i> 
+                                    <strong>Detailed comparison report saved to Excel:</strong> ${data.comparison_excel}
+                                </div>
+                            ` : ''}
+                            
+                            ${data.existing_syllabi.excel_file ? `
+                                <div class="alert alert-info mt-2">
+                                    <i class="fas fa-file-excel"></i> 
+                                    <strong>Scraped syllabi saved to Excel:</strong> ${data.existing_syllabi.excel_file}
+                                </div>
+                            ` : ''}
+                        </div>
+                    `;
+                }
+                
+                resultsDiv.innerHTML = html;
+                
+                // Show download buttons after syllabus is generated
+                document.getElementById('downloadPDFBtn').style.display = 'inline-block';
+                document.getElementById('downloadWordBtn').style.display = 'inline-block';
+            } else {
+                showError('Error: ' + data.message);
+            }
+        }
+        
+        function downloadPDF() {
+            if (!generatedSyllabus) {
+                alert('Please generate a syllabus first!');
+                return;
+            }
+            
+            // Show loading
+            document.getElementById('loading').style.display = 'block';
+            
+            // Prepare comprehensive data for PDF including comparison results and Indian syllabi
+            const pdfData = {
+                syllabus: generatedSyllabus,
+                comparison_results: comparisonResults || {},
+                indian_syllabi: indianSyllabi || []
+            };
+            
+            fetch('/api/download-pdf', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(pdfData)
+            })
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('PDF generation failed');
+                }
+                return response.blob();
+            })
+            .then(blob => {
+                document.getElementById('loading').style.display = 'none';
+                
+                // Create download link
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${generatedSyllabus.course_title.replace(/ /g, '_')}_Complete_Report.pdf`;
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+                document.body.removeChild(a);
+                
+                showSuccess('📄 Complete PDF report with comparison analysis downloaded successfully!');
+            })
+            .catch(error => {
+                document.getElementById('loading').style.display = 'none';
+                showError('Error downloading PDF: ' + error.message);
+            });
+        }
+        
+        function downloadWord() {
+            if (!generatedSyllabus) {
+                alert('Please generate a syllabus first!');
+                return;
+            }
+            
+            // Show loading
+            document.getElementById('loading').style.display = 'block';
+            
+            fetch('/api/download-word', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ syllabus: generatedSyllabus })
+            })
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('Word generation failed');
+                }
+                return response.blob();
+            })
+            .then(blob => {
+                document.getElementById('loading').style.display = 'none';
+                
+                // Create download link
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${generatedSyllabus.course_title.replace(/ /g, '_')}_Syllabus.docx`;
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+                document.body.removeChild(a);
+                
+                showSuccess('📝 Word document downloaded successfully!');
+            })
+            .catch(error => {
+                document.getElementById('loading').style.display = 'none';
+                showError('Error downloading Word: ' + error.message);
+            });
+        }
+        
+        function showSuccess(message) {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.style.display = 'block';
+            resultsDiv.innerHTML = `
+                <div class="alert alert-success">
+                    <h4><i class="fas fa-check-circle"></i> Success!</h4>
+                    <p>${message}</p>
+                </div>
+            `;
+        }
+        
+        function showError(message) {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.style.display = 'block';
+            resultsDiv.innerHTML = `
+                <div class="alert alert-danger">
+                    <h4><i class="fas fa-exclamation-triangle"></i> Error</h4>
+                    <p>${message}</p>
+                </div>
+            `;
+        }
+    </script>
+</body>
+</html>
