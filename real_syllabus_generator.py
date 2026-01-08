@@ -1,10 +1,9 @@
 """
-Real Syllabus Generator using Groq API (Primary) with Gemini fallback
+Real Syllabus Generator using Groq API
 Generates realistic Indian university syllabi for comparison
 """
 
 from groq import Groq
-import google.generativeai as genai
 from dotenv import load_dotenv
 import os
 import json
@@ -16,16 +15,9 @@ class RealSyllabusGenerator:
     def __init__(self):
         # Use Groq as primary (better free tier limits)
         self.groq_client = Groq(api_key=os.getenv('GROQ_API_KEY'))
-        
-        # Keep Gemini as fallback
-        try:
-            genai.configure(api_key=os.getenv('GEMINI_API_KEY'))
-            self.gemini_model = genai.GenerativeModel('gemini-2.0-flash-exp')
-        except:
-            self.gemini_model = None
     
     def generate_indian_university_syllabi(self, subject, num_universities=4):
-        """Generate realistic syllabi from Indian universities using Groq (primary) or Gemini (fallback)"""
+        """Generate realistic syllabi from Indian universities using Groq"""
         
         prompt = f"""
 You are an expert in Indian university syllabi. Generate REALISTIC and DETAILED syllabi for "{subject}" from these 4 Indian universities:
@@ -129,50 +121,13 @@ Generate for subject: {subject}
             
         except Exception as e:
             print(f"❌ Error generating syllabi with Groq: {e}")
-            print("Trying Gemini as fallback...")
-            
-            # Try Gemini as fallback
-            try:
-                if self.gemini_model:
-                    response = self.gemini_model.generate_content(prompt)
-                    response_text = response.text
-                    
-                    if "```json" in response_text:
-                        response_text = response_text.split("```json")[1].split("```")[0]
-                    elif "```" in response_text:
-                        response_text = response_text.split("```")[1].split("```")[0]
-                    
-                    cleaned_text = re.sub(r'[\x00-\x1f\x7f-\x9f]', '', response_text.strip())
-                    syllabi = json.loads(cleaned_text)
-                    
-                    formatted_syllabi = []
-                    for syl in syllabi:
-                        formatted = {
-                            'institution': syl.get('university', 'UNKNOWN'),
-                            'course_code': syl.get('course_code', 'CS000'),
-                            'course_title': syl.get('course_title', subject),
-                            'credits': syl.get('credits', 3),
-                            'subject': subject,
-                            'source_url': f"https://{syl.get('university', 'unknown').lower().replace(' ', '')}.edu",
-                            'type': 'ai_generated_realistic',
-                            'units': syl.get('units', []),
-                            'objectives': [f"Understand {subject} concepts"],
-                            'outcomes': [f"Master {subject} fundamentals"],
-                            'textbooks': [f"{subject} - Standard Textbook"]
-                        }
-                        formatted_syllabi.append(formatted)
-                    
-                    print(f"✅ Generated {len(formatted_syllabi)} realistic syllabi using Gemini fallback")
-                    return formatted_syllabi
-            except Exception as gemini_error:
-                print(f"❌ Gemini fallback also failed: {gemini_error}")
-            
-            # Final fallback to template
+
+            # Fallback to template
             print("Using template-based fallback...")
             return self._create_fallback_syllabi(subject, num_universities)
     
     def _create_fallback_syllabi(self, subject, num_universities):
-        """Fallback syllabi if Gemini fails - generates 5 units with detailed topics"""
+        """Fallback syllabi if Groq generation fails - generates 5 units with detailed topics"""
         universities = [
             {'name': 'IIT DELHI', 'code': 'CSL201'},
             {'name': 'ANNA UNIVERSITY', 'code': 'CS8392'},

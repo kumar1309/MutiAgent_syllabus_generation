@@ -1,12 +1,14 @@
 # SIMPLIFIED SCRAPER - Only for compatibility
 # All actual extraction is done by indian_syllabus_extractor.py
 
-import pandas as pd
 import json
 from datetime import datetime
 import os
 import re
 import time
+from io import BytesIO
+
+from openpyxl import Workbook
 
 import requests
 from bs4 import BeautifulSoup
@@ -411,13 +413,23 @@ class SyllabusScraper:
             }
             excel_data.append(row)
         
-        df = pd.DataFrame(excel_data)
-        
-        # Save to Excel
-        output_path = os.path.join(os.path.dirname(__file__), filename)
-        df.to_excel(output_path, index=False, engine='openpyxl')
-        print(f"Saved scraped syllabi to: {output_path}")
-        return output_path
+        wb = Workbook()
+        ws = wb.active
+
+        headers = list(excel_data[0].keys()) if excel_data else []
+        if not headers:
+            return None
+
+        ws.append(headers)
+        for row in excel_data:
+            ws.append([row.get(h, '') for h in headers])
+
+        bio = BytesIO()
+        wb.save(bio)
+        bio.seek(0)
+
+        print(f"Generated scraped syllabi Excel in-memory: {filename}")
+        return bio.getvalue()
     
     def get_scraped_data(self):
         """Return scraped syllabi data"""

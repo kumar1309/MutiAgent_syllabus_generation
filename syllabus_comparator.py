@@ -1,13 +1,17 @@
-import numpy as np
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
-import pandas as pd
+import math
+from collections import Counter
+from io import BytesIO
 import json
 import re
+from openpyxl import Workbook
 
 class SyllabusComparator:
     def __init__(self):
-        self.vectorizer = TfidfVectorizer(stop_words='english', max_features=1000)
+        self._stopwords = {
+            'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'has', 'have',
+            'in', 'is', 'it', 'its', 'of', 'on', 'or', 'that', 'the', 'to', 'was', 'were',
+            'will', 'with'
+        }
         
     def extract_text_from_syllabus(self, syllabus):
         """Extract all text content from syllabus for comparison"""
@@ -52,17 +56,31 @@ class SyllabusComparator:
         try:
             if not text1 or not text2:
                 return 0.0
-            
-            # Create TF-IDF vectors
-            tfidf_matrix = self.vectorizer.fit_transform([text1, text2])
-            
-            # Calculate cosine similarity
-            similarity = cosine_similarity(tfidf_matrix[0:1], tfidf_matrix[1:2])[0][0]
-            
-            return float(similarity)
+
+            vec1 = self._text_to_vector(text1)
+            vec2 = self._text_to_vector(text2)
+            if not vec1 or not vec2:
+                return 0.0
+
+            # Cosine similarity between sparse vectors
+            common = set(vec1.keys()) & set(vec2.keys())
+            dot = sum(vec1[t] * vec2[t] for t in common)
+            norm1 = math.sqrt(sum(v * v for v in vec1.values()))
+            norm2 = math.sqrt(sum(v * v for v in vec2.values()))
+            if norm1 == 0.0 or norm2 == 0.0:
+                return 0.0
+            return float(dot / (norm1 * norm2))
         except Exception as e:
             print(f"Error calculating similarity: {e}")
             return 0.0
+
+    def _tokenize(self, text):
+        tokens = re.findall(r"[a-z0-9]+", str(text).lower())
+        return [t for t in tokens if t and t not in self._stopwords]
+
+    def _text_to_vector(self, text):
+        tokens = self._tokenize(text)
+        return Counter(tokens)
     
     def compare_units(self, generated_unit, existing_units):
         """Compare a generated unit with existing units"""
@@ -151,7 +169,7 @@ class SyllabusComparator:
             comparisons.append(comparison)
         
         # Calculate average scores
-        avg_overall_score = np.mean(all_scores) * 100 if all_scores else 0.0
+        avg_overall_score = (sum(all_scores) / len(all_scores)) * 100 if all_scores else 0.0
         
         # Unit-wise average scores
         unit_wise_scores = []
@@ -163,7 +181,7 @@ class SyllabusComparator:
                         if unit_comp['unit_number'] == gen_unit.get('unit_number', ''):
                             unit_scores.append(unit_comp['similarity_score'])
                 
-                avg_unit_score = np.mean(unit_scores) if unit_scores else 0.0
+                avg_unit_score = (sum(unit_scores) / len(unit_scores)) if unit_scores else 0.0
                 unit_wise_scores.append({
                     'unit_number': gen_unit.get('unit_number', ''),
                     'unit_title': gen_unit.get('title', ''),
@@ -216,64 +234,56 @@ class SyllabusComparator:
     
     def save_comparison_to_excel(self, comparison_results, generated_syllabus, filename='syllabus_comparison.xlsx'):
         """Save comparison results to Excel with multiple sheets"""
-        import os
-        
+        wb = Workbook()
+
         # Sheet 1: Summary
-        summary_data = {
-            'Metric': ['Overall Similarity Score', 'Total Sources Compared', 'Quality Rating'],
-            'Value': [
-                f"{comparison_results['overall_score']}%",
-                comparison_results['total_sources_compared'],
-                self._get_quality_rating(comparison_results['overall_score'])
-            ]
-        }
-        df_summary = pd.DataFrame(summary_data)
-        
+        ws_summary = wb.active
+        ws_summary.title = 'Summary'
+        ws_summary.append(['Metric', 'Value'])
+        ws_summary.append(['Overall Similarity Score', f"{comparison_results.get('overall_score', 0)}%"])
+        ws_summary.append(['Total Sources Compared', comparison_results.get('total_sources_compared', 0)])
+        ws_summary.append(['Quality Rating', self._get_quality_rating(comparison_results.get('overall_score', 0))])
+
         # Sheet 2: Unit-wise Comparison
-        unit_data = []
-        for unit in comparison_results['unit_wise_scores']:
-            unit_data.append({
-                'Unit Number': unit['unit_number'],
-                'Unit Title': unit['unit_title'],
-                'Average Similarity (%)': unit['average_similarity'],
-                'Rating': self._get_quality_rating(unit['average_similarity'])
-            })
-        df_units = pd.DataFrame(unit_data)
-        
+        ws_units = wb.create_sheet('Unit-wise Scores')
+        ws_units.append(['Unit Number', 'Unit Title', 'Average Similarity (%)', 'Rating'])
+        for unit in comparison_results.get('unit_wise_scores', []):
+            ws_units.append([
+                unit.get('unit_number', ''),
+                unit.get('unit_title', ''),
+                unit.get('average_similarity', 0),
+                self._get_quality_rating(unit.get('average_similarity', 0))
+            ])
+
         # Sheet 3: Source-wise Comparison
-        source_data = []
-        for comp in comparison_results['comparisons']:
-            source_data.append({
-                'Institution': comp['institution'],
-                'Source URL': comp['source_url'],
-                'Overall Similarity (%)': comp['overall_similarity'],
-                'Rating': self._get_quality_rating(comp['overall_similarity'])
-            })
-        df_sources = pd.DataFrame(source_data)
-        
+        ws_sources = wb.create_sheet('Source-wise Scores')
+        ws_sources.append(['Institution', 'Source URL', 'Overall Similarity (%)', 'Rating'])
+        for comp in comparison_results.get('comparisons', []):
+            ws_sources.append([
+                comp.get('institution', ''),
+                comp.get('source_url', ''),
+                comp.get('overall_similarity', 0),
+                self._get_quality_rating(comp.get('overall_similarity', 0))
+            ])
+
         # Sheet 4: Detailed Unit Comparisons
-        detailed_data = []
-        for comp in comparison_results['comparisons']:
-            for unit_comp in comp['unit_comparisons']:
-                detailed_data.append({
-                    'Institution': comp['institution'],
-                    'Unit Number': unit_comp['unit_number'],
-                    'Unit Title': unit_comp['unit_title'],
-                    'Similarity (%)': unit_comp['similarity_score'],
-                    'Rating': self._get_quality_rating(unit_comp['similarity_score'])
-                })
-        df_detailed = pd.DataFrame(detailed_data)
-        
-        # Save to Excel with multiple sheets
-        output_path = os.path.join(os.path.dirname(__file__), filename)
-        with pd.ExcelWriter(output_path, engine='openpyxl') as writer:
-            df_summary.to_excel(writer, sheet_name='Summary', index=False)
-            df_units.to_excel(writer, sheet_name='Unit-wise Scores', index=False)
-            df_sources.to_excel(writer, sheet_name='Source-wise Scores', index=False)
-            df_detailed.to_excel(writer, sheet_name='Detailed Comparison', index=False)
-        
-        print(f"Comparison report saved to: {output_path}")
-        return output_path
+        ws_detailed = wb.create_sheet('Detailed Comparison')
+        ws_detailed.append(['Institution', 'Unit Number', 'Unit Title', 'Similarity (%)', 'Rating'])
+        for comp in comparison_results.get('comparisons', []):
+            for unit_comp in comp.get('unit_comparisons', []):
+                ws_detailed.append([
+                    comp.get('institution', ''),
+                    unit_comp.get('unit_number', ''),
+                    unit_comp.get('unit_title', ''),
+                    unit_comp.get('similarity_score', 0),
+                    self._get_quality_rating(unit_comp.get('similarity_score', 0))
+                ])
+
+        bio = BytesIO()
+        wb.save(bio)
+        bio.seek(0)
+        print(f"Comparison report generated in-memory: {filename}")
+        return bio.getvalue()
 
 
 # Test function

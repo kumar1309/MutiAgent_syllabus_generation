@@ -1,9 +1,8 @@
 import os
+from io import BytesIO
 from flask import Flask, request, jsonify, render_template, send_file
 from flask_cors import CORS
-import google.generativeai as genai
 from groq import Groq
-import pandas as pd
 import json
 from dotenv import load_dotenv
 import re
@@ -28,57 +27,16 @@ load_dotenv()
 app = Flask(__name__)
 CORS(app)
 
+# In-memory file store (for PythonAnywhere-friendly downloads)
+GENERATED_FILES = {}
+
 # Initialize APIs from environment variables
 GROQ_API_KEY = os.getenv('GROQ_API_KEY')
-GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
-
-# Configure APIs
-genai.configure(api_key=GEMINI_API_KEY)
 groq_client = Groq(api_key=GROQ_API_KEY)
-
-# Try to initialize Gemini model with error handling
-try:
-    # List available models to find the correct one
-    available_models = [m.name for m in genai.list_models() if 'generateContent' in m.supported_generation_methods]
-    print(f"Available Gemini models: {len(available_models)} models found")
-    
-    # Prefer flash-lite models for better quota limits
-    preferred_models = [
-        'gemini-2.5-flash-lite',
-        'gemini-2.5-flash-lite-preview-09-2025',
-        'gemini-2.5-flash-lite-preview-06-17',
-        'gemini-flash-lite-latest',
-        'gemini-2.0-flash-lite',
-        'gemini-2.5-flash',
-        'gemini-2.0-flash'
-    ]
-    
-    model_name = None
-    for preferred in preferred_models:
-        full_name = f'models/{preferred}'
-        if full_name in available_models:
-            model_name = preferred
-            break
-    
-    # If no preferred model found, use first available
-    if not model_name and available_models:
-        model_name = available_models[0].replace('models/', '')
-    
-    if model_name:
-        gemini_model = genai.GenerativeModel(model_name)
-        print(f"Using Gemini model: {model_name}")
-    else:
-        print("WARNING: No Gemini models available. Falling back to Groq.")
-        gemini_model = None
-except Exception as e:
-    print(f"WARNING: Failed to initialize Gemini: {e}. Falling back to Groq.")
-    gemini_model = None
 
 # Validate API keys
 if not GROQ_API_KEY or GROQ_API_KEY == 'your_groq_api_key_here':
     print("WARNING: GROQ_API_KEY not set properly. Please set it in .env file")
-if not GEMINI_API_KEY or GEMINI_API_KEY == 'your_gemini_api_key_here':
-    print("WARNING: GEMINI_API_KEY not set properly. Please set it in .env file")
 
 class InternetSearchAgent:
     def __init__(self):
@@ -93,8 +51,8 @@ class InternetSearchAgent:
             all_syllabi = []
             excel_files = []
             
-            # USE GEMINI TO GENERATE REALISTIC INDIAN UNIVERSITY SYLLABI
-            print(f"🤖 Generating realistic Indian university syllabi using Gemini AI...")
+            # Generate realistic Indian university syllabi
+            print(f"🤖 Generating realistic Indian university syllabi using Groq AI...")
             indian_syllabi = self.real_generator.generate_indian_university_syllabi(subject, num_universities=4)
             
             if indian_syllabi:
@@ -194,11 +152,30 @@ class InternetSearchAgent:
                     row[f'Unit {i} Topics'] = ', '.join(unit.get('topics', [])[:5])
                 
                 excel_data.append(row)
-            
-            df = pd.DataFrame(excel_data)
-            output_path = os.path.join(os.path.dirname(__file__), filename)
-            df.to_excel(output_path, index=False, engine='openpyxl')
-            print(f"   Saved to: {output_path}")
+
+            if not excel_data:
+                return None
+
+            from openpyxl import Workbook
+
+            wb = Workbook()
+            ws = wb.active
+
+            headers = list(excel_data[0].keys())
+            ws.append(headers)
+            for row in excel_data:
+                ws.append([row.get(h, '') for h in headers])
+
+            bio = BytesIO()
+            wb.save(bio)
+            bio.seek(0)
+
+            GENERATED_FILES[filename] = {
+                'bytes': bio.getvalue(),
+                'mimetype': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            }
+            print(f"   Excel generated in-memory: {filename}")
+            return filename
             
         except Exception as e:
             print(f"   Error saving Excel: {e}")
@@ -215,33 +192,65 @@ class MultiAgentSyllabusSystem:
     def _save_combined_excel(self, generated_syllabus, indian_syllabi, comparison_results, filename):
         """Save everything to ONE Excel file with multiple sheets"""
         try:
-            import pandas as pd
-            from openpyxl import load_workbook
+            from openpyxl import Workbook
             from openpyxl.styles import Font, PatternFill, Alignment
-            import time
-            
-            output_path = os.path.join(os.path.dirname(__file__), filename)
-            
-            # Try to close any open Excel file with same name
-            try:
-                if os.path.exists(output_path):
-                    # Try to rename temporarily to check if file is open
-                    temp_path = output_path + '.tmp'
-                    os.rename(output_path, temp_path)
-                    os.rename(temp_path, output_path)
-            except PermissionError:
-                # File is open, create with timestamp
-                timestamp = time.strftime("%Y%m%d_%H%M%S")
-                base_name = filename.replace('.xlsx', '')
-                filename = f"{base_name}_{timestamp}.xlsx"
-                output_path = os.path.join(os.path.dirname(__file__), filename)
-                print(f"⚠️ Original file is open. Saving as: {filename}")
-            
-            with pd.ExcelWriter(output_path, engine='openpyxl') as writer:
-                # SHEET 1: Generated Syllabus
-                gen_data = []
-                for unit in generated_syllabus.get('units', []):
-                    # Handle topics - convert to strings if they're dicts
+
+            def _write_table(ws, headers, rows):
+                header_font = Font(bold=True, color="FFFFFF")
+                header_fill = PatternFill(start_color="4F46E5", end_color="4F46E5", fill_type="solid")
+                header_alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+                ws.append(list(headers))
+                for col_idx in range(1, len(headers) + 1):
+                    cell = ws.cell(row=1, column=col_idx)
+                    cell.font = header_font
+                    cell.fill = header_fill
+                    cell.alignment = header_alignment
+
+                for r in rows:
+                    ws.append(list(r))
+
+                # Basic column width adjustment
+                for col in ws.columns:
+                    max_len = 0
+                    col_letter = col[0].column_letter
+                    for cell in col:
+                        try:
+                            v = "" if cell.value is None else str(cell.value)
+                            if len(v) > max_len:
+                                max_len = len(v)
+                        except Exception:
+                            pass
+                    ws.column_dimensions[col_letter].width = min(max_len + 2, 60)
+
+            wb = Workbook()
+
+            # SHEET 1: Generated Syllabus
+            ws_gen = wb.active
+            ws_gen.title = 'Generated Syllabus'
+            gen_headers = ['Unit', 'Title', 'Topics']
+            gen_rows = []
+            for unit in generated_syllabus.get('units', []):
+                topics = unit.get('topics', [])
+                topic_strings = []
+                for topic in topics[:5]:
+                    if isinstance(topic, dict):
+                        topic_strings.append(str(topic.get('name', topic.get('title', str(topic)))))
+                    else:
+                        topic_strings.append(str(topic))
+                gen_rows.append([
+                    unit.get('unit_number', ''),
+                    unit.get('title', ''),
+                    ', '.join(topic_strings)
+                ])
+            _write_table(ws_gen, gen_headers, gen_rows)
+
+            # SHEET 2: Indian University Syllabi
+            ws_ind = wb.create_sheet('Indian Universities')
+            ind_headers = ['University', 'Subject', 'Unit', 'Title', 'Topics']
+            ind_rows = []
+            for syl in indian_syllabi:
+                for unit in syl.get('units', []):
                     topics = unit.get('topics', [])
                     topic_strings = []
                     for topic in topics[:5]:
@@ -249,77 +258,62 @@ class MultiAgentSyllabusSystem:
                             topic_strings.append(str(topic.get('name', topic.get('title', str(topic)))))
                         else:
                             topic_strings.append(str(topic))
-                    
-                    gen_data.append({
-                        'Unit': unit.get('unit_number', ''),
-                        'Title': unit.get('title', ''),
-                        'Topics': ', '.join(topic_strings)
-                    })
-                df_gen = pd.DataFrame(gen_data)
-                df_gen.to_excel(writer, sheet_name='Generated Syllabus', index=False)
-                
-                # SHEET 2: Indian University Syllabi
-                indian_data = []
-                for syl in indian_syllabi:
-                    for unit in syl.get('units', []):
-                        # Handle topics - convert to strings if they're dicts
-                        topics = unit.get('topics', [])
-                        topic_strings = []
-                        for topic in topics[:5]:
-                            if isinstance(topic, dict):
-                                topic_strings.append(str(topic.get('name', topic.get('title', str(topic)))))
-                            else:
-                                topic_strings.append(str(topic))
-                        
-                        indian_data.append({
-                            'University': syl.get('institution', ''),
-                            'Subject': syl.get('subject', ''),
-                            'Unit': unit.get('unit_number', ''),
-                            'Title': unit.get('title', ''),
-                            'Topics': ', '.join(topic_strings)
-                        })
-                df_indian = pd.DataFrame(indian_data)
-                df_indian.to_excel(writer, sheet_name='Indian Universities', index=False)
-                
-                # SHEET 3: Unit-wise Comparison Scores
-                unit_scores = []
-                for unit in comparison_results.get('unit_wise_scores', []):
-                    unit_scores.append({
-                        'Unit': unit.get('unit_number', ''),
-                        'Title': unit.get('unit_title', ''),
-                        'Similarity Score (%)': round(unit.get('average_similarity', 0), 2),
-                        'Rating': 'Excellent' if unit.get('average_similarity', 0) >= 70 else 'Good' if unit.get('average_similarity', 0) >= 50 else 'Fair'
-                    })
-                df_units = pd.DataFrame(unit_scores)
-                df_units.to_excel(writer, sheet_name='Unit-wise Scores', index=False)
-                
-                # SHEET 4: University-wise Comparison
-                univ_scores = []
-                for comp in comparison_results.get('comparisons', []):
-                    univ_scores.append({
-                        'University': comp.get('institution', ''),
-                        'Overall Similarity (%)': round(comp.get('overall_similarity', 0), 2),
-                        'Rating': 'Excellent' if comp.get('overall_similarity', 0) >= 70 else 'Good' if comp.get('overall_similarity', 0) >= 50 else 'Fair'
-                    })
-                df_univ = pd.DataFrame(univ_scores)
-                df_univ.to_excel(writer, sheet_name='University-wise Scores', index=False)
-                
-                # SHEET 5: Overall Summary
-                summary_data = [{
-                    'Metric': 'Overall Similarity Score',
-                    'Value': f"{round(comparison_results.get('overall_score', 0), 2)}%"
-                }, {
-                    'Metric': 'Total Indian Universities Compared',
-                    'Value': comparison_results.get('total_sources_compared', 0)
-                }, {
-                    'Metric': 'Quality Rating',
-                    'Value': comparison_results.get('quality_rating', 'N/A')
-                }]
-                df_summary = pd.DataFrame(summary_data)
-                df_summary.to_excel(writer, sheet_name='Summary', index=False)
-            
-            print(f"   ✅ Saved combined Excel: {output_path}")
-            return output_path
+                    ind_rows.append([
+                        syl.get('institution', ''),
+                        syl.get('subject', ''),
+                        unit.get('unit_number', ''),
+                        unit.get('title', ''),
+                        ', '.join(topic_strings)
+                    ])
+            _write_table(ws_ind, ind_headers, ind_rows)
+
+            # SHEET 3: Unit-wise Comparison Scores
+            ws_units = wb.create_sheet('Unit-wise Scores')
+            unit_headers = ['Unit', 'Title', 'Similarity Score (%)', 'Rating']
+            unit_rows = []
+            for unit in comparison_results.get('unit_wise_scores', []):
+                avg = unit.get('average_similarity', 0)
+                unit_rows.append([
+                    unit.get('unit_number', ''),
+                    unit.get('unit_title', ''),
+                    round(avg, 2),
+                    'Excellent' if avg >= 70 else 'Good' if avg >= 50 else 'Fair'
+                ])
+            _write_table(ws_units, unit_headers, unit_rows)
+
+            # SHEET 4: University-wise Comparison
+            ws_univ = wb.create_sheet('University-wise Scores')
+            univ_headers = ['University', 'Overall Similarity (%)', 'Rating']
+            univ_rows = []
+            for comp in comparison_results.get('comparisons', []):
+                overall = comp.get('overall_similarity', 0)
+                univ_rows.append([
+                    comp.get('institution', ''),
+                    round(overall, 2),
+                    'Excellent' if overall >= 70 else 'Good' if overall >= 50 else 'Fair'
+                ])
+            _write_table(ws_univ, univ_headers, univ_rows)
+
+            # SHEET 5: Overall Summary
+            ws_sum = wb.create_sheet('Summary')
+            sum_headers = ['Metric', 'Value']
+            sum_rows = [
+                ['Overall Similarity Score', f"{round(comparison_results.get('overall_score', 0), 2)}%"],
+                ['Total Indian Universities Compared', comparison_results.get('total_sources_compared', 0)],
+                ['Quality Rating', comparison_results.get('quality_rating', 'N/A')]
+            ]
+            _write_table(ws_sum, sum_headers, sum_rows)
+
+            bio = BytesIO()
+            wb.save(bio)
+            bio.seek(0)
+            GENERATED_FILES[filename] = {
+                'bytes': bio.getvalue(),
+                'mimetype': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            }
+
+            print(f"   ✅ Excel generated in-memory: {filename}")
+            return filename
             
         except Exception as e:
             print(f"   ❌ Error saving combined Excel: {e}")
@@ -391,9 +385,9 @@ class MultiAgentSyllabusSystem:
             }
             
             # Add download link if Excel was created
-            if combined_excel and os.path.exists(combined_excel):
-                response["excel_download_link"] = os.path.basename(combined_excel)
-                response["excel_message"] = f"✅ Complete analysis saved! Download: {os.path.basename(combined_excel)}"
+            if combined_excel and combined_excel in GENERATED_FILES:
+                response["excel_download_link"] = combined_excel
+                response["excel_message"] = f"✅ Complete analysis saved! Download: {combined_excel}"
             
             return response
         except Exception as e:
@@ -504,7 +498,6 @@ class DomainInterpreterAgent:
 class SyllabusGeneratorAgent:
     def __init__(self):
         self.groq_client = groq_client
-        self.gemini_model = gemini_model
     
     def _clean_syllabus_content(self, syllabus):
         """Remove unwanted content from syllabus"""
@@ -864,25 +857,13 @@ class SyllabusGeneratorAgent:
         """
         
         try:
-            # Use Gemini for better quality syllabus generation if available
-            if self.gemini_model:
-                response = self.gemini_model.generate_content(
-                    prompt,
-                    generation_config={
-                        "temperature": 0.7,
-                        "max_output_tokens": 8000,
-                    }
-                )
-                response_text = response.text
-            else:
-                # Fallback to Groq
-                chat_completion = self.groq_client.chat.completions.create(
-                    messages=[{"role": "user", "content": prompt}],
-                    model="llama-3.1-8b-instant",
-                    temperature=0.7,
-                    max_tokens=8000
-                )
-                response_text = chat_completion.choices[0].message.content
+            chat_completion = self.groq_client.chat.completions.create(
+                messages=[{"role": "user", "content": prompt}],
+                model="llama-3.1-8b-instant",
+                temperature=0.7,
+                max_tokens=8000
+            )
+            response_text = chat_completion.choices[0].message.content
             
             # Clean the response to extract JSON
             if "```json" in response_text:
@@ -977,25 +958,13 @@ class SyllabusGeneratorAgent:
             """
             
             try:
-                # Use Gemini for retry as well if available
-                if self.gemini_model:
-                    retry_response = self.gemini_model.generate_content(
-                        simple_prompt,
-                        generation_config={
-                            "temperature": 0.7,
-                            "max_output_tokens": 8000,
-                        }
-                    )
-                    retry_text = retry_response.text
-                else:
-                    # Fallback to Groq
-                    retry_completion = self.groq_client.chat.completions.create(
-                        messages=[{"role": "user", "content": simple_prompt}],
-                        model="llama-3.1-8b-instant",
-                        temperature=0.7,
-                        max_tokens=8000
-                    )
-                    retry_text = retry_completion.choices[0].message.content
+                retry_completion = self.groq_client.chat.completions.create(
+                    messages=[{"role": "user", "content": simple_prompt}],
+                    model="llama-3.1-8b-instant",
+                    temperature=0.7,
+                    max_tokens=8000
+                )
+                retry_text = retry_completion.choices[0].message.content
                 
                 # Clean retry response
                 if "```json" in retry_text:
@@ -1277,11 +1246,19 @@ def index():
 def download_file(filename):
     """Download generated Excel file"""
     try:
+        if filename in GENERATED_FILES:
+            payload = GENERATED_FILES[filename]
+            return send_file(
+                BytesIO(payload['bytes']),
+                as_attachment=True,
+                download_name=filename,
+                mimetype=payload.get('mimetype', 'application/octet-stream')
+            )
+
         file_path = os.path.join(os.path.dirname(__file__), filename)
         if os.path.exists(file_path):
             return send_file(file_path, as_attachment=True)
-        else:
-            return jsonify({"error": "File not found"}), 404
+        return jsonify({"error": "File not found"}), 404
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -1310,192 +1287,6 @@ def generate_excel():
             "message": "Excel file already created during syllabus generation",
             "note": "Check project folder for [Subject]_Syllabus_Comparison.xlsx"
         })
-        
-        # Use AI to search and generate syllabi from different colleges
-        prompt = f"""
-        You are an expert in Indian university syllabi. Generate realistic syllabus data for "{subject_name}" 
-        from 6 different top Indian universities/colleges.
-        
-        For each college, provide:
-        1. College Name (choose from: IIT Delhi, IIT Bombay, IIT Madras, Anna University, NIT Trichy, BITS Pilani, VIT University, SRM University)
-        2. Subject Code (realistic format like CS3001, IT4002, etc.)
-        3. Credits (3 or 4)
-        4. L-T-P-C format (like 3-0-2-4 or 2-0-2-3)
-        5. Contact Hours (30-45)
-        6. Unit 1 Title and Topics (specific to {subject_name})
-        7. Unit 2 Title and Topics (specific to {subject_name})
-        8. Unit 3 Title and Topics (specific to {subject_name})
-        9. Unit 4 Title and Topics (specific to {subject_name})
-        10. Unit 5 Title and Topics (specific to {subject_name})
-        11. Assessment Pattern (realistic distribution)
-        12. Main Textbook (actual book title and author)
-        13. Reference Books (2-3 actual books)
-        
-        Make the syllabi REALISTIC and DIVERSE - each college should have slightly different approaches.
-        Base the content on actual {subject_name} syllabi from these institutions.
-        
-        Return as JSON array with 6 college entries:
-        {{
-            "colleges": [
-                {{
-                    "college_name": "IIT Delhi",
-                    "subject_code": "CS3001",
-                    "subject_name": "{subject_name}",
-                    "credits": 4,
-                    "ltpc": "3-0-2-4",
-                    "contact_hours": 45,
-                    "unit_1": "Unit 1 title and key topics",
-                    "unit_2": "Unit 2 title and key topics",
-                    "unit_3": "Unit 3 title and key topics",
-                    "unit_4": "Unit 4 title and key topics",
-                    "unit_5": "Unit 5 title and key topics",
-                    "assessment": "CIA: 40%, Mid: 30%, End: 30%",
-                    "textbook": "Book Title by Author",
-                    "references": "Ref1 by Author1; Ref2 by Author2"
-                }}
-            ]
-        }}
-        """
-        
-        try:
-            # Use Groq AI to generate dynamic college syllabi
-            chat_completion = groq_client.chat.completions.create(
-                messages=[{"role": "user", "content": prompt}],
-                model="llama-3.1-8b-instant",
-                temperature=0.7,
-                max_tokens=4000
-            )
-            
-            response_text = chat_completion.choices[0].message.content
-            
-            # Clean response
-            if "```json" in response_text:
-                response_text = response_text.split("```json")[1].split("```")[0]
-            elif "```" in response_text:
-                response_text = response_text.split("```")[1].split("```")[0]
-            
-            # Remove control characters
-            cleaned_text = re.sub(r'[\x00-\x1f\x7f-\x9f]', '', response_text.strip())
-            college_data = json.loads(cleaned_text)
-            
-            # Extract colleges array
-            colleges = college_data.get('colleges', [])
-            
-            if not colleges:
-                raise Exception("No college data generated")
-            
-            print(f"AI generated syllabi for {len(colleges)} colleges")
-            
-            # Prepare data for Excel
-            excel_data = {
-                'College': [],
-                'Subject Code': [],
-                'Subject Name': [],
-                'Credits': [],
-                'L-T-P-C': [],
-                'Contact Hours': [],
-                'Unit 1': [],
-                'Unit 2': [],
-                'Unit 3': [],
-                'Unit 4': [],
-                'Unit 5': [],
-                'Assessment Pattern': [],
-                'Main Textbook': [],
-                'Reference Books': []
-            }
-            
-            # Populate Excel data from AI-generated syllabi
-            for college in colleges:
-                excel_data['College'].append(college.get('college_name', 'Unknown'))
-                excel_data['Subject Code'].append(college.get('subject_code', 'N/A'))
-                excel_data['Subject Name'].append(college.get('subject_name', subject_name))
-                excel_data['Credits'].append(college.get('credits', 3))
-                excel_data['L-T-P-C'].append(college.get('ltpc', '3-0-2-4'))
-                excel_data['Contact Hours'].append(college.get('contact_hours', 40))
-                excel_data['Unit 1'].append(college.get('unit_1', 'N/A'))
-                excel_data['Unit 2'].append(college.get('unit_2', 'N/A'))
-                excel_data['Unit 3'].append(college.get('unit_3', 'N/A'))
-                excel_data['Unit 4'].append(college.get('unit_4', 'N/A'))
-                excel_data['Unit 5'].append(college.get('unit_5', 'N/A'))
-                excel_data['Assessment Pattern'].append(college.get('assessment', 'N/A'))
-                excel_data['Main Textbook'].append(college.get('textbook', 'N/A'))
-                excel_data['Reference Books'].append(college.get('references', 'N/A'))
-            
-            # Add our generated syllabus as the first row for comparison
-            if our_syllabus:
-                # Extract units from our syllabus
-                units = our_syllabus.get('units', [])
-                unit_titles = []
-                for i, unit in enumerate(units[:5]):
-                    title = unit.get('title', f'Unit {i+1}')
-                    topics = unit.get('topics', [])
-                    unit_text = f"{title}: {', '.join(topics[:3])}..." if topics else title
-                    unit_titles.append(unit_text)
-                
-                # Pad if less than 5 units
-                while len(unit_titles) < 5:
-                    unit_titles.append('N/A')
-                
-                # Insert our syllabus at the beginning
-                excel_data['College'].insert(0, '🌟 OUR GENERATED SYLLABUS')
-                excel_data['Subject Code'].insert(0, our_syllabus.get('course_code', 'N/A'))
-                excel_data['Subject Name'].insert(0, our_syllabus.get('course_title', subject_name))
-                excel_data['Credits'].insert(0, our_syllabus.get('credits', 4))
-                excel_data['L-T-P-C'].insert(0, our_syllabus.get('ltpc', '3-0-2-4'))
-                excel_data['Contact Hours'].insert(0, 45)
-                excel_data['Unit 1'].insert(0, unit_titles[0])
-                excel_data['Unit 2'].insert(0, unit_titles[1])
-                excel_data['Unit 3'].insert(0, unit_titles[2])
-                excel_data['Unit 4'].insert(0, unit_titles[3])
-                excel_data['Unit 5'].insert(0, unit_titles[4])
-                excel_data['Assessment Pattern'].insert(0, 'CIA: 40%, Mid: 30%, End: 30%')
-                textbooks = our_syllabus.get('textbooks', [])
-                excel_data['Main Textbook'].insert(0, textbooks[0] if textbooks else 'N/A')
-                references = our_syllabus.get('references', [])
-                excel_data['Reference Books'].insert(0, '; '.join(references[:3]) if references else 'N/A')
-            
-            # Create DataFrame and Excel file
-            df = pd.DataFrame(excel_data)
-            excel_filename = f"{subject_name.replace(' ', '_')}_AI_Comparison.xlsx"
-            
-            # Create Excel writer with formatting
-            with pd.ExcelWriter(excel_filename, engine='openpyxl') as writer:
-                df.to_excel(writer, index=False, sheet_name='Syllabus Comparison')
-                
-                # Get the worksheet
-                worksheet = writer.sheets['Syllabus Comparison']
-                
-                # Auto-adjust column widths
-                for column in worksheet.columns:
-                    max_length = 0
-                    column_letter = column[0].column_letter
-                    for cell in column:
-                        try:
-                            if len(str(cell.value)) > max_length:
-                                max_length = len(cell.value)
-                        except:
-                            pass
-                    adjusted_width = min(max_length + 2, 50)
-                    worksheet.column_dimensions[column_letter].width = adjusted_width
-            
-            print(f"Dynamic Excel file generated: {excel_filename}")
-            
-            return jsonify({
-                "status": "success",
-                "message": f"AI-powered Excel comparison generated with {len(colleges)} colleges",
-                "filename": excel_filename,
-                "colleges_count": len(colleges)
-            })
-            
-        except Exception as ai_error:
-            print(f"AI generation failed: {ai_error}")
-            # Fallback to basic comparison if AI fails
-            return jsonify({
-                "status": "error",
-                "message": f"AI generation failed: {str(ai_error)}",
-                "error": str(ai_error)
-            }), 500
-        
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -1515,8 +1306,9 @@ def download_pdf():
         course_title = syllabus.get('course_title', 'Syllabus')
         filename = f"{course_title.replace(' ', '_')}_Complete_Report.pdf"
         
-        # Create PDF document with proper margins
-        doc = SimpleDocTemplate(filename, pagesize=A4,
+        # Create PDF document with proper margins (in-memory)
+        pdf_buffer = BytesIO()
+        doc = SimpleDocTemplate(pdf_buffer, pagesize=A4,
                                 rightMargin=50, leftMargin=50,
                                 topMargin=50, bottomMargin=50)
         
@@ -1827,8 +1619,8 @@ def download_pdf():
         
         print(f"✅ Comprehensive PDF generated: {filename}")
         
-        # Send file
-        return send_file(filename, as_attachment=True, download_name=filename, mimetype='application/pdf')
+        pdf_buffer.seek(0)
+        return send_file(pdf_buffer, as_attachment=True, download_name=filename, mimetype='application/pdf')
         
     except Exception as e:
         print(f"❌ PDF generation error: {e}")
@@ -1973,15 +1765,17 @@ def download_word():
             p = doc.add_paragraph(f"{i}. ", style='List Number')
             p.add_run(ref)
         
-        # Save document
+        # Save document (in-memory)
         course_title = syllabus.get('course_title', 'Syllabus')
         filename = f"{course_title.replace(' ', '_')}_Syllabus.docx"
-        doc.save(filename)
+        doc_buffer = BytesIO()
+        doc.save(doc_buffer)
+        doc_buffer.seek(0)
         
         print(f"Word document generated: {filename}")
         
         # Send file
-        return send_file(filename, as_attachment=True, download_name=filename, 
+        return send_file(doc_buffer, as_attachment=True, download_name=filename, 
                         mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
         
     except Exception as e:
